@@ -21,6 +21,6 @@ export const ERRORS: Record<string, string> = {
   OPPONENT_CARD_REQUIRED: "Pick another player's card.", TARGETS_NOT_DISTINCT: 'Pick two different cards.',
   GAME_NOT_FOUND: "No game with that code.", GAME_STARTED: 'That game has already started.', GAME_FULL: 'That game is full (6 players).',
   NAME_TAKEN: 'Someone already uses that name.', INVALID_NAME: 'Enter a name (1–20 characters).', NOT_ENOUGH_PLAYERS: 'You need at least 2 players.',
-  RATE_LIMITED: 'Slow down a little.', UNAUTHENTICATED: 'Session expired — rejoin the game.', GAME_ABANDONED: 'The game ended.',
+  RATE_LIMITED: 'Too many attempts from your connection — wait a minute and try again.', SERVER_BUSY: 'The server is full right now. Please try again in a few minutes.', UNAUTHENTICATED: 'Session expired — rejoin the game.', GAME_ABANDONED: 'The game ended.',
   INVALID_PAYLOAD: 'Something went wrong. Try again.', HAND_EMPTY: 'You have no cards to replace.', HAND_NOT_EMPTY: 'You still have cards.',
 };

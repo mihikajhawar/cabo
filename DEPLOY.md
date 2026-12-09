@@ -12,6 +12,16 @@ and the **website**. They can't be a pure "serverless" host, the server must sta
 If Render renames a service (name already taken), set `NEXT_PUBLIC_SERVER_URL` on the website to the server's real address
 and redeploy the website, and set `CORS_ORIGIN` on the server to the website's real address.
 
+## How many people can play at once?
+The server is one small Node process, and games live in memory. Each game is tiny, so a free instance comfortably holds dozens
+of tables (hundreds of players) at the same time. Built-in protections for a public site:
+- at most 300 live tables at once (set `MAX_GAMES` to change); beyond that people see "server is full, try again";
+- each visitor can create about 15 tables an hour, hold about 30 connections, and make 15 wrong table-code guesses a minute;
+- tables nobody has been connected to for 2 hours are removed.
+
+For a reliable game night, make the **server** an always-on paid instance (Render "Starter", roughly $7/month; check their pricing page).
+The website can stay on the free plan: if it sleeps, the page just takes a minute to load, and games are unaffected.
+
 Notes
 - Free instances go to sleep when idle; a sleeping/restarting server drops games in progress
   (games live in memory). Use an always-on instance for game nights.

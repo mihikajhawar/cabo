@@ -4,6 +4,7 @@ import { Server, type Socket } from 'socket.io';
 import { defaultEnv, type Env } from '@cabo/game-engine';
 import { GameManager, realTimers, type Timers } from './manager';
 import { NullStore, type Store } from './store';
+import { WindowCounter } from './limits';
 import { cleanName, isActionId, parseAction } from './validate';
 
 /** Private-network IPv4 addresses of this computer, so friends on the same Wi-Fi know where to connect. */
@@ -15,7 +16,16 @@ export function lanAddresses(): string[] {
   return out;
 }
 
-export interface Options { port?: number; env?: Env; timers?: Timers; corsOrigin?: string; maxActionsPerSecond?: number; store?: Store }
+export interface Options { port?: number; env?: Env; timers?: Timers; corsOrigin?: string; maxActionsPerSecond?: number; store?: Store;
+  /** Public-hosting protections. Defaults suit a small free instance. */
+  maxGames?: number; createsPerHourPerIp?: number; socketsPerIp?: number; badJoinsPerMinutePerIp?: number; now?: () => number }
+
+/** The visitor's address. Behind a host's proxy the real client is the LAST x-forwarded-for entry (added by the proxy itself). */
+export function clientIp(s: Socket): string {
+  const x = s.handshake.headers['x-forwarded-for'];
+  const last = (Array.isArray(x) ? x.join(',') : x ?? '').split(',').map((v) => v.trim()).filter(Boolean).pop();
+  return last ?? s.handshake.address ?? 'unknown';
+}
 
 export function startServer(opts: Options = {}) {
   const http: HttpServer = createServer((req, res) => {
@@ -34,8 +44,19 @@ export function startServer(opts: Options = {}) {
     send: (sid, ev, payload) => io.to(sid).emit(ev, payload),
   }, opts.store);
   const limit = opts.maxActionsPerSecond ?? 30;
+  const maxGames = opts.maxGames ?? 300;
+  const maxSocketsPerIp = opts.socketsPerIp ?? 30;
+  const creates = new WindowCounter(3_600_000, opts.createsPerHourPerIp ?? 15, opts.now);
+  const badJoins = new WindowCounter(60_000, opts.badJoinsPerMinutePerIp ?? 15, opts.now);
+  const socketsByIp = new Map<string, number>();
+  const sweeper = setInterval(() => { creates.sweep(); badJoins.sweep(); }, 600_000); sweeper.unref();
 
   io.on('connection', (socket: Socket) => {
+    const ip = clientIp(socket);
+    const open = (socketsByIp.get(ip) ?? 0) + 1;
+    if (open > maxSocketsPerIp) { socket.disconnect(true); return; } // one visitor cannot hold unlimited connections
+    socketsByIp.set(ip, open);
+    socket.on('disconnect', () => { const n = (socketsByIp.get(ip) ?? 1) - 1; if (n <= 0) socketsByIp.delete(ip); else socketsByIp.set(ip, n); });
     let sess: { code: string; playerId: string } | null = null;
     let windowStart = Date.now(), count = 0;
     const rateLimited = () => {
@@ -50,6 +71,9 @@ export function startServer(opts: Options = {}) {
       if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
       const name = cleanName((p as { displayName?: unknown } | null)?.displayName);
       if (!name || sess) return reply({ ok: false, code: 'INVALID_PAYLOAD' });
+      if (manager.liveGames >= maxGames) return reply({ ok: false, code: 'SERVER_BUSY' });
+      if (creates.blocked(ip)) return reply({ ok: false, code: 'RATE_LIMITED' });
+      creates.add(ip);
       const r = manager.create(name, socket.id);
       bind(r); reply({ ok: true, ...r });
     });
@@ -59,7 +83,9 @@ export function startServer(opts: Options = {}) {
       const o = p as { code?: unknown; displayName?: unknown } | null;
       const name = cleanName(o?.displayName);
       if (!name || typeof o?.code !== 'string' || o.code.length > 10 || sess) return reply({ ok: false, code: 'INVALID_PAYLOAD' });
+      if (badJoins.blocked(ip)) return reply({ ok: false, code: 'RATE_LIMITED' }); // stops table-code guessing
       const r = manager.join(o.code, name, socket.id);
+      if (!r.ok && r.code === 'GAME_NOT_FOUND') badJoins.add(ip);
       if (r.ok) bind(r);
       reply(r);
     });

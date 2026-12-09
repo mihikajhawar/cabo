@@ -7,7 +7,7 @@ import {
 export interface Timers { set(fn: () => void, ms: number): unknown; clear(h: unknown): void }
 export const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
-export type Reply = { ok: true } | { ok: false; code: ErrorCode | 'INVALID_PAYLOAD' | 'UNAUTHENTICATED' | 'RATE_LIMITED' | 'GAME_NOT_FOUND' };
+export type Reply = { ok: true } | { ok: false; code: ErrorCode | 'INVALID_PAYLOAD' | 'UNAUTHENTICATED' | 'RATE_LIMITED' | 'GAME_NOT_FOUND' | 'SERVER_BUSY' };
 export interface Transport { send(socketId: string, event: string, payload: unknown): void }
 
 const PEEK_TIMEOUT_MS = 15_000;
@@ -45,6 +45,9 @@ export class GameManager {
       if (!this.games.has(c)) return c;
     }
   }
+
+  /** Number of games currently held in memory. */
+  get liveGames(): number { return this.games.size; }
 
   create(name: string, socketId: string) {
     const code = this.newCode();

@@ -19,7 +19,7 @@ if (url) {
   });
 } else { await store.init(); console.log(`Saving games and results to ${dataFile} (set DATABASE_URL to use PostgreSQL instead).`); }
 
-const s = await startServer({ port, store });
+const s = await startServer({ port, store, maxGames: Number(process.env.MAX_GAMES) || undefined });
 console.log(`Cabo server listening on :${s.port}`);
 const lan = lanAddresses();
 if (lan.length) console.log(`Friends on the same Wi-Fi can play at: ${lan.map((a) => `http://${a}:3000`).join('  or  ')}`);
