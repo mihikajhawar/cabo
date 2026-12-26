@@ -5,7 +5,7 @@ import { defaultEnv, type Env } from '@cabo/game-engine';
 import { GameManager, realTimers, type Timers } from './manager';
 import { NullStore, type Store } from './store';
 import { WindowCounter } from './limits';
-import { cleanName, isActionId, parseAction } from './validate';
+import { cleanChat, cleanName, isActionId, parseAction } from './validate';
 
 /** Private-network IPv4 addresses of this computer, so friends on the same Wi-Fi know where to connect. */
 export function lanAddresses(): string[] {
@@ -64,9 +64,16 @@ export function startServer(opts: Options = {}) {
       if (now - windowStart >= 1000) { windowStart = now; count = 0; }
       return ++count > limit;
     };
+    // One bad request must never crash the process (and with it every table): log it, answer with an error, carry on.
+    const safe = (ev: string, fn: (p: unknown, ack: unknown) => void) => (p: unknown, ack: unknown) => {
+      try { fn(p, ack); } catch (e) {
+        console.error(`[${ev}]`, e instanceof Error ? e.stack : e);
+        if (typeof ack === 'function') (ack as (r: unknown) => void)({ ok: false, code: 'INVALID_PAYLOAD' });
+      }
+    };
     const bind = (s: { code: string; playerId: string }) => { sess = s; };
 
-    socket.on('CREATE_GAME', (p: unknown, ack: unknown) => {
+    socket.on('CREATE_GAME', safe('CREATE_GAME', (p: unknown, ack: unknown) => {
       const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
       if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
       const name = cleanName((p as { displayName?: unknown } | null)?.displayName);
@@ -76,8 +83,8 @@ export function startServer(opts: Options = {}) {
       creates.add(ip);
       const r = manager.create(name, socket.id);
       bind(r); reply({ ok: true, ...r });
-    });
-    socket.on('JOIN_GAME', (p: unknown, ack: unknown) => {
+    }));
+    socket.on('JOIN_GAME', safe('JOIN_GAME', (p: unknown, ack: unknown) => {
       const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
       if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
       const o = p as { code?: unknown; displayName?: unknown } | null;
@@ -88,16 +95,16 @@ export function startServer(opts: Options = {}) {
       if (!r.ok && r.code === 'GAME_NOT_FOUND') badJoins.add(ip);
       if (r.ok) bind(r);
       reply(r);
-    });
-    socket.on('RECONNECT', (p: unknown, ack: unknown) => {
+    }));
+    socket.on('RECONNECT', safe('RECONNECT', (p: unknown, ack: unknown) => {
       const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
       if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
       const token = (p as { token?: unknown } | null)?.token;
       const s = typeof token === 'string' ? manager.reconnect(token, socket.id) : null;
       if (!s) return reply({ ok: false, code: 'UNAUTHENTICATED' });
       bind(s); reply({ ok: true, code: s.code, playerId: s.playerId });
-    });
-    socket.on('ACTION', (p: unknown, ack: unknown) => {
+    }));
+    socket.on('ACTION', safe('ACTION', (p: unknown, ack: unknown) => {
       const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
       if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
       if (!sess) return reply({ ok: false, code: 'UNAUTHENTICATED' }); // identity only ever comes from the session
@@ -105,7 +112,15 @@ export function startServer(opts: Options = {}) {
       const action = parseAction(o?.action);
       if (!isActionId(o?.actionId) || !action) return reply({ ok: false, code: 'INVALID_PAYLOAD' });
       reply(manager.act(sess, o.actionId as string, action));
-    });
+    }));
+    socket.on('CHAT', safe('CHAT', (p: unknown, ack: unknown) => {
+      const reply = typeof ack === 'function' ? (ack as (r: unknown) => void) : () => {};
+      if (rateLimited()) return reply({ ok: false, code: 'RATE_LIMITED' });
+      if (!sess) return reply({ ok: false, code: 'UNAUTHENTICATED' });
+      const text = cleanChat((p as { text?: unknown } | null)?.text);
+      if (!text) return reply({ ok: false, code: 'INVALID_PAYLOAD' });
+      reply(manager.chat(sess, text));
+    }));
     socket.on('disconnect', () => { if (sess) manager.disconnect(sess, socket.id); });
   });
 

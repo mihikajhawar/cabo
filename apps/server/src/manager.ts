@@ -8,11 +8,13 @@ export interface Timers { set(fn: () => void, ms: number): unknown; clear(h: unk
 export const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 export type Reply = { ok: true } | { ok: false; code: ErrorCode | 'INVALID_PAYLOAD' | 'UNAUTHENTICATED' | 'RATE_LIMITED' | 'GAME_NOT_FOUND' | 'SERVER_BUSY' };
+export interface ChatMsg { id: number; playerId: PlayerId; name: string; text: string; at: number }
 export interface Transport { send(socketId: string, event: string, payload: unknown): void }
 
 const PEEK_TIMEOUT_MS = 15_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const SEEN_LIMIT = 200;
+const CHAT_KEEP = 100, CHAT_BURST = 5, CHAT_BURST_MS = 10_000;
 
 interface Instance {
   state: GameState;
@@ -21,6 +23,7 @@ interface Instance {
   windowTimer: { windowId: number; handle: unknown } | null;
   peekTimer: unknown | null;
   lastActive: number;
+  chat: ChatMsg[]; chatSeq: number; chatTimes: Map<PlayerId, number[]>;
 }
 interface Session { code: string; playerId: PlayerId }
 
@@ -56,12 +59,14 @@ export class GameManager {
       state: createGame(this.env.newId(), code, playerId, name),
       sockets: new Map([[playerId, new Set([socketId])]]), seen: new Map(),
       windowTimer: null, peekTimer: null, lastActive: Date.now(),
+      chat: [], chatSeq: 0, chatTimes: new Map(),
     };
     this.games.set(code, inst);
     const gid = inst.state.id;
     this.persist(async () => { await this.store.gameCreated({ id: gid, code }); await this.store.playerJoined(gid, { id: playerId, name, seat: 0 }); });
     const token = this.issueToken(code, playerId);
     this.broadcast(inst, []);
+    this.tx.send(socketId, 'CHAT_HISTORY', inst.chat);
     return { code, playerId, token };
   }
 
@@ -77,6 +82,7 @@ export class GameManager {
     this.persist(() => this.store.playerJoined(gid, { id: playerId, name: me.displayName, seat: me.seat }));
     const token = this.issueToken(inst.state.code, playerId);
     this.broadcast(inst, r.events);
+    this.tx.send(socketId, 'CHAT_HISTORY', inst.chat);
     return { ok: true, code: inst.state.code, playerId, token };
   }
 
@@ -89,6 +95,7 @@ export class GameManager {
     set.add(socketId);
     inst.state = setConnected(inst.state, sess.playerId, true);
     this.broadcast(inst, []);
+    this.tx.send(socketId, 'CHAT_HISTORY', inst.chat);
     return sess;
   }
 
@@ -161,8 +168,10 @@ export class GameManager {
     if (st.phase !== 'DEALING' && inst.peekTimer) { this.timers.clear(inst.peekTimer); inst.peekTimer = null; }
   }
   private serverAct(inst: Instance, action: Action) {
-    const r = dispatch(inst.state, 'SERVER', action, this.env);
-    if (r.ok) { inst.state = r.state; this.persistEvents(inst.state.id, r.events); this.broadcast(inst, r.events); this.schedule(inst); }
+    try {
+      const r = dispatch(inst.state, 'SERVER', action, this.env);
+      if (r.ok) { inst.state = r.state; this.persistEvents(inst.state.id, r.events); this.broadcast(inst, r.events); this.schedule(inst); }
+    } catch (e) { console.error('[server action]', action.type, e instanceof Error ? e.stack : e); } // a timer must never take the process down
   }
   /** Rounds usually END via the server's window-expiry timer, so this must run for server actions too. */
   private persistEvents(gid: string, events: GameEvent[]) {
@@ -173,9 +182,27 @@ export class GameManager {
   }
 
   /** Per-player filtering: every socket gets its own projected view plus only the events meant for it. */
+  /** A chat message from a current member of the table. Identity and name come from the session, never from the client. */
+  chat(sess: Session, text: string): Reply {
+    const inst = this.games.get(sess.code);
+    const me = inst?.state.players.find((p) => p.id === sess.playerId);
+    if (!inst || !me || me.hasLeft) return { ok: false, code: 'UNAUTHENTICATED' };
+    const now = this.env.now();
+    const recent = (inst.chatTimes.get(me.id) ?? []).filter((t) => now - t < CHAT_BURST_MS);
+    if (recent.length >= CHAT_BURST) { inst.chatTimes.set(me.id, recent); return { ok: false, code: 'RATE_LIMITED' }; }
+    recent.push(now); inst.chatTimes.set(me.id, recent);
+    const msg: ChatMsg = { id: ++inst.chatSeq, playerId: me.id, name: me.displayName, text, at: Date.now() };
+    inst.chat.push(msg); if (inst.chat.length > CHAT_KEEP) inst.chat.shift();
+    inst.lastActive = Date.now();
+    for (const sockets of inst.sockets.values()) for (const sid of sockets) this.tx.send(sid, 'CHAT_MSG', msg);
+    return { ok: true };
+  }
+
   private broadcast(inst: Instance, events: GameEvent[]) {
+    const seated = new Set(inst.state.players.map((p) => p.id));
     for (const [pid, sockets] of inst.sockets) {
-      if (sockets.size === 0) continue;
+      // someone who left from the lobby is no longer at the table, so there is no view to build for them
+      if (sockets.size === 0 || !seated.has(pid)) continue;
       const payload = {
         view: projectFor(inst.state, pid, this.env.now()),
         events: events.filter((e) => e.to === 'ALL' || e.to === pid).map((e) => ({ type: e.type, data: e.data })),

@@ -32,3 +32,11 @@ export function parseAction(raw: unknown): Action | null {
 export const cleanName = (v: unknown): string | null =>
   typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 20 ? v.trim() : null;
 export const isActionId = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 64;
+
+/** Chat text: plain text only, 1-200 characters. Control and direction-override characters are removed; whitespace is collapsed. */
+export function cleanChat(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 2000) return null;
+  const t = raw.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  return Array.from(t).slice(0, 200).join('');
+}
