@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { serverUrl } from '../lib/server';
 import type { PlayerView } from '@cabo/game-engine';
 import { RulesButton } from './Rules';
+import { ChatBody } from './Chat';
+import type { ChatMsg } from '../lib/useGame';
 
-export function Lobby({ view, act }: { view: PlayerView; act: (a: Record<string, unknown>) => Promise<boolean> }) {
+export function Lobby({ view, act, chat, sendChat }: { view: PlayerView; act: (a: Record<string, unknown>) => Promise<boolean>; chat: ChatMsg[]; sendChat: (t: string) => Promise<boolean> }) {
   const [copied, setCopied] = useState(false);
   const [lan, setLan] = useState<string | null>(null);
   useEffect(() => {
@@ -35,6 +37,10 @@ export function Lobby({ view, act }: { view: PlayerView; act: (a: Record<string,
               </li>
             ))}
           </ul>
+        </div>
+        <div className="panel mt-5 p-5">
+          <h2 className="text-xs uppercase tracking-[.18em] mb-3" style={{ color: 'var(--taupe)' }}>Table chat</h2>
+          <ChatBody chat={chat} me={view.you.playerId} send={sendChat} height="h-40" />
         </div>
         <div className="mt-5 flex gap-3 justify-center">
           <button className="btn btn-primary" disabled={!can} onClick={() => act({ type: 'START_GAME' })}>Deal the cards</button>

@@ -47,3 +47,8 @@ Notes for the same-Wi-Fi option:
 
 ## Sound
 Sound effects are generated in the browser (no downloads). The speaker button on the home screen and table turns them off.
+
+## Chat and scoreboard
+
+- **Table chat** lives in the lobby and, during play, behind the *Chat* button (with an unread badge). Messages are plain text only (200 characters), sent under the name the server holds for you, limited to 5 per 10 seconds, visible only to people at that table, and the last 100 are kept for late joiners. Chat is not saved after the table closes.
+- **Scoreboard** (button on the table and on the results screen) ranks players by rounds won, then lowest average score, and shows every round's scores plus successful Cabo calls. It is worked out from the round results every player already receives; nothing extra is stored.

@@ -1,6 +1,7 @@
 'use client';
 import type { PlayerView } from '@cabo/game-engine';
 import { HandGrid } from './Card';
+import { ScoreboardButton } from './Scoreboard';
 
 export function Results({ view, act }: { view: PlayerView; act: (a: Record<string, unknown>) => Promise<boolean> }) {
   const r = view.result; if (!r) return null;
@@ -43,9 +44,7 @@ export function Results({ view, act }: { view: PlayerView; act: (a: Record<strin
               </div>
             ))}
           </div>
-          {view.history.length > 0 && (
-            <p className="mt-4 text-sm opacity-70 text-center">Running tally (information only): {view.players.filter((p) => !p.hasLeft).map((p) => `${p.displayName} ${totals[p.playerId] ?? 0}`).join(' · ')}</p>
-          )}
+          {view.history.length > 0 && <div className="mt-4 text-center"><ScoreboardButton view={view} label="View scoreboard" /></div>}
           <div className="mt-5 flex justify-center gap-3">
             <button className="btn btn-primary" onClick={() => act({ type: 'START_NEXT_ROUND' })}>Deal another round</button>
             <button className="btn btn-ghost" onClick={() => act({ type: 'LEAVE_GAME' })}>Leave table</button>

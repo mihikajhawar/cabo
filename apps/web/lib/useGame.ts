@@ -7,6 +7,7 @@ import { sfx } from './sound';
 import { serverUrl } from './server';
 
 export interface Peek { id: number; cardId: string; def: CardDef; reason: string; caption: string }
+export interface ChatMsg { id: number; playerId: string; name: string; text: string; at: number }
 export interface Banner { id: number; text: string; sub?: string }
 const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now());
 const TOKEN_KEY = 'cabo.token';
@@ -28,6 +29,7 @@ export function useGame() {
   const [flash, setFlash] = useState<Record<string, CardDef>>({});
   const [toast, setToast] = useState<string | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
   const lastTurn = useRef('');
   const [windowEnds, setWindowEnds] = useState<{ id: number; at: number; ms: number } | null>(null);
 
@@ -110,6 +112,11 @@ export function useGame() {
       lastTurn.current = tk;
       handle(u.view, u.events);
     });
+    s.on('CHAT_HISTORY', (h: ChatMsg[]) => setChat(Array.isArray(h) ? h : []));
+    s.on('CHAT_MSG', (m: ChatMsg) => {
+      setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c, m].slice(-100)));
+      if (m.playerId !== viewRef.current?.you.playerId) sfx.click();
+    });
     s.on('connect_error', () => setBooting(false));
     return () => { s.close(); };
   }, [handle]);
@@ -132,10 +139,15 @@ export function useGame() {
   const act = useCallback(async (action: Record<string, unknown>) => {
     const r: any = await request('ACTION', { actionId: uid(), action });
     if (!r.ok) say(ERRORS[r.code] ?? 'That did not work.');
-    if (r.ok && action.type === 'LEAVE_GAME') { store.clear(); viewRef.current = null; setView(null); setLog([]); }
+    if (r.ok && action.type === 'LEAVE_GAME') { store.clear(); viewRef.current = null; setView(null); setLog([]); setChat([]); }
     return r.ok as boolean;
   }, [request, say]);
-  const reset = useCallback(() => { store.clear(); viewRef.current = null; setView(null); setLog([]); }, []);
+  const reset = useCallback(() => { store.clear(); viewRef.current = null; setView(null); setLog([]); setChat([]); }, []);
+  const sendChat = useCallback(async (text: string) => {
+    const r: any = await request('CHAT', { text });
+    if (!r.ok) say(ERRORS[r.code] ?? 'Message not sent.');
+    return r.ok as boolean;
+  }, [request, say]);
 
-  return { connected, booting, view, log, peeks, dismissPeek: (id: number) => setPeeks((p) => p.filter((x) => x.id !== id)), flash, toast, banner, windowEnds, create, join, act, reset, say };
+  return { connected, booting, view, log, peeks, dismissPeek: (id: number) => setPeeks((p) => p.filter((x) => x.id !== id)), flash, toast, banner, windowEnds, chat, sendChat, create, join, act, reset, say };
 }

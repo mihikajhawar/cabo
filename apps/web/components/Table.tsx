@@ -3,17 +3,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CardDef, PlayerView } from '@cabo/game-engine';
 import { Card, EmptySlot, HandGrid } from './Card';
 import { SoundToggle } from './SoundToggle';
+import { ChatDrawer } from './Chat';
+import { ScoreboardButton } from './Scoreboard';
 import { Results } from './Results';
 import { RulesButton } from './Rules';
 import { cardLabel, POWER_NAME } from '../lib/format';
-import type { Banner, Peek } from '../lib/useGame';
+import type { Banner, ChatMsg, Peek } from '../lib/useGame';
 import { useFlip } from '../lib/useFlip';
 
 const HOLDING = ['AWAIT_POWER_DECISION', 'AWAIT_DISPOSE', 'AWAIT_KING_DECISION'];
 type Act = (a: Record<string, unknown>) => Promise<boolean>;
 interface Props {
   view: PlayerView; log: string[]; peeks: Peek[]; dismissPeek: (id: number) => void; flash: Record<string, CardDef>;
-  toast: string | null; banner: Banner | null; windowEnds: { id: number; at: number; ms: number } | null; act: Act;
+  toast: string | null; banner: Banner | null; chat: ChatMsg[]; sendChat: (t: string) => Promise<boolean>; windowEnds: { id: number; at: number; ms: number } | null; act: Act;
 }
 
 function Countdown({ endsAt, total }: { endsAt: number; total: number }) {
@@ -25,7 +27,7 @@ function Countdown({ endsAt, total }: { endsAt: number; total: number }) {
   return <div className="timer w-full"><i style={{ width: `${p * 100}%` }} /></div>;
 }
 
-export function Table({ view, log, peeks, dismissPeek, flash, toast, banner, windowEnds, act }: Props) {
+export function Table({ view, log, peeks, dismissPeek, flash, toast, banner, chat, sendChat, windowEnds, act }: Props) {
   const me = view.you.playerId;
   const rootRef = useRef<HTMLDivElement>(null);
   useFlip(rootRef);
@@ -92,7 +94,7 @@ export function Table({ view, log, peeks, dismissPeek, flash, toast, banner, win
     <div className="min-h-screen flex flex-col" ref={rootRef} data-turn-owner={view.turn?.ownerId ?? ''}>
       <header className="flex flex-wrap items-center justify-between px-4 py-3 gap-2">
         <div className="display text-xl tracking-[.25em] uppercase" style={{ color: 'var(--ivory)' }}>Cabo <span className="opacity-60 text-sm ml-2 whitespace-nowrap">table {view.gameCode} · round {view.roundNumber}</span></div>
-        <div className="flex gap-2"><SoundToggle /><RulesButton label="Rules" />
+        <div className="flex gap-2"><SoundToggle /><ScoreboardButton view={view} /><ChatDrawer chat={chat} me={view.you.playerId} send={sendChat} /><RulesButton label="Rules" />
         <button className="btn btn-ghost" onClick={() => { if (confirm('Leave this game for good? Your cards leave play.')) act({ type: 'LEAVE_GAME' }); }}>Leave</button></div>
       </header>
 
